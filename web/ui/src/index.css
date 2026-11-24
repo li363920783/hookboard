@@ -5,54 +5,79 @@ body,
   margin: 0;
 }
 
+/* stack-glass / tactile: near-black studio, one breathing light beam behind
+   smoked panels, a single signal-red accent, and press feedback everywhere. */
 body {
-  background: #090b12;
+  background: #040404;
+  color: #fff;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 
-/* Slow drifting aurora behind everything. */
 .hb-aurora {
   position: fixed;
-  inset: -30% -15%;
+  inset: -22% -12%;
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(40% 44% at 16% 16%, rgba(88, 132, 255, 0.42), transparent 62%),
-    radial-gradient(34% 40% at 84% 12%, rgba(147, 96, 255, 0.34), transparent 64%),
-    radial-gradient(30% 34% at 52% 40%, rgba(64, 220, 255, 0.12), transparent 66%),
-    radial-gradient(36% 42% at 70% 88%, rgba(34, 211, 238, 0.22), transparent 66%),
-    radial-gradient(28% 32% at 36% 74%, rgba(20, 184, 166, 0.18), transparent 68%);
-  filter: blur(46px) saturate(140%);
-  animation: hb-aurora 26s ease-in-out infinite alternate;
+    linear-gradient(104deg, transparent 34%, rgba(255, 255, 255, 0.09) 50%, transparent 66%),
+    radial-gradient(44% 38% at 20% 6%, rgba(255, 59, 48, 0.16), transparent 62%),
+    radial-gradient(40% 42% at 84% 96%, rgba(255, 255, 255, 0.07), transparent 64%);
+  filter: blur(22px) saturate(120%);
+  animation: hb-beam 24s ease-in-out infinite alternate;
 }
 
-@keyframes hb-aurora {
+/* Specks drifting through the beam. */
+.hb-aurora::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(1px 1px at 18% 24%, rgba(255, 255, 255, 0.5), transparent 60%),
+    radial-gradient(1px 1px at 62% 12%, rgba(255, 255, 255, 0.32), transparent 60%),
+    radial-gradient(1.5px 1.5px at 38% 68%, rgba(255, 255, 255, 0.28), transparent 60%),
+    radial-gradient(1px 1px at 78% 44%, rgba(255, 255, 255, 0.36), transparent 60%),
+    radial-gradient(1px 1px at 88% 76%, rgba(255, 255, 255, 0.22), transparent 60%);
+  animation: hb-drift 30s linear infinite;
+}
+
+@keyframes hb-beam {
   from {
-    transform: translate3d(-2%, -1%, 0) scale(1);
+    transform: translate3d(-1%, -1%, 0) rotate(-1.2deg) scale(1);
   }
   to {
-    transform: translate3d(3%, 2%, 0) scale(1.1);
+    transform: translate3d(2%, 1.5%, 0) rotate(1.2deg) scale(1.06);
   }
 }
 
-/* Frosted glass surfaces. */
+@keyframes hb-drift {
+  from {
+    transform: translateY(-2%);
+  }
+  to {
+    transform: translateY(3%);
+  }
+}
+
+/* Smoked panels: hairline edge, inner top sheen, deep soft shadow. */
 .hb-header {
-  background: linear-gradient(180deg, rgba(18, 20, 32, 0.72), rgba(13, 14, 21, 0.55)) !important;
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
-  border-bottom: 1px solid rgba(160, 175, 255, 0.14) !important;
-  box-shadow: 0 1px 24px -12px rgba(88, 132, 255, 0.5);
+  background: rgba(4, 4, 4, 0.62) !important;
+  backdrop-filter: blur(26px) saturate(140%);
+  -webkit-backdrop-filter: blur(26px) saturate(140%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07) !important;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 20px 40px -32px #000;
 }
 
 .hb-lane {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.025)) !important;
-  border-color: rgba(255, 255, 255, 0.1) !important;
-  backdrop-filter: blur(20px) saturate(150%);
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 24px 48px -32px rgba(0, 0, 0, 0.9);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.065), rgba(255, 255, 255, 0.02)) !important;
+  border-color: rgba(255, 255, 255, 0.085) !important;
+  backdrop-filter: blur(30px) saturate(130%);
+  -webkit-backdrop-filter: blur(30px) saturate(130%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 40px 70px -50px #000;
 }
 
 .hb-lane::before {
@@ -60,32 +85,59 @@ body {
   position: absolute;
   inset: 0 0 auto 0;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(170, 185, 255, 0.35), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.16), transparent);
   pointer-events: none;
 }
 
 .hb-card {
   position: relative;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.05) !important;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.022)) !important;
   border-color: rgba(255, 255, 255, 0.09) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 16px 26px -22px rgba(0, 0, 0, 0.95);
 }
 
 .hb-card:hover {
-  background: rgba(255, 255, 255, 0.085) !important;
-  border-color: rgba(140, 160, 255, 0.45) !important;
-  box-shadow: 0 0 0 1px rgba(140, 160, 255, 0.18), 0 14px 34px -18px rgba(79, 124, 255, 0.8);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.03)) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 22px 36px -24px #000;
 }
 
-/* Running cards get a slow light sweep. */
+/* Tactile: every pressable surface dips a hair and springs back. */
+.hb-task {
+  transition:
+    transform 0.18s cubic-bezier(0.2, 0.9, 0.25, 1.15),
+    border-color 0.18s ease,
+    background-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+.hb-task:hover {
+  transform: translateY(-1px);
+}
+.hb-task:active {
+  transform: translateY(0) scale(0.994);
+  /* Flatten the hover elevation too, or the press only half registers. */
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 6px 12px -10px rgba(0, 0, 0, 0.9);
+}
+
+.mantine-Button-root,
+.mantine-ActionIcon-root {
+  transition: transform 0.16s cubic-bezier(0.2, 0.9, 0.25, 1.15);
+}
+.mantine-Button-root:active,
+.mantine-ActionIcon-root:active {
+  transform: translateY(1px) scale(0.985);
+}
+
+/* Running cards catch the beam: a thin red sweep instead of a glow. */
 .hb-card[data-status="running"]::after {
   content: "";
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: linear-gradient(105deg, transparent 40%, rgba(140, 165, 255, 0.14) 50%, transparent 60%);
+  background: linear-gradient(105deg, transparent 42%, rgba(255, 59, 48, 0.16) 50%, transparent 58%);
   transform: translateX(-120%);
-  animation: hb-sweep 5s ease-in-out infinite;
+  animation: hb-sweep 5.5s ease-in-out infinite;
 }
 
 @keyframes hb-sweep {
@@ -99,12 +151,12 @@ body {
 }
 
 .hb-chip {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .hb-primary {
-  box-shadow: 0 0 22px -8px rgba(99, 102, 241, 0.9);
+  box-shadow: 0 10px 24px -14px rgba(255, 59, 48, 0.9);
 }
 
 .hb-pulse {
@@ -113,10 +165,10 @@ body {
 
 @keyframes hb-pulse {
   0%, 100% {
-    box-shadow: 0 0 0 0 rgba(79, 124, 255, 0.5);
+    box-shadow: 0 0 0 0 rgba(255, 59, 48, 0.5);
   }
   50% {
-    box-shadow: 0 0 0 6px rgba(79, 124, 255, 0);
+    box-shadow: 0 0 0 6px rgba(255, 59, 48, 0);
   }
 }
 
@@ -124,11 +176,14 @@ body {
   box-sizing: border-box;
 }
 
-/* Glass surfaces are lighter than the plain dark theme, so lift the muted
-   text a step to keep small copy above WCAG AA on them. */
+/* Muted copy sits on smoked glass; lift it a step to clear WCAG AA. */
 :root,
 :root[data-mantine-color-scheme="dark"] {
-  --mantine-color-dimmed: #aeb1bb;
+  --mantine-color-dimmed: #a9a9a9;
+  --mantine-color-dark-6: #111111;
+  --mantine-color-dark-7: #0b0b0b;
+  --mantine-color-dark-8: #060606;
+  --mantine-color-dark-9: #040404;
 }
 
 .hb-scroll::-webkit-scrollbar {
@@ -136,11 +191,11 @@ body {
   height: 8px;
 }
 .hb-scroll::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.14);
   border-radius: 8px;
 }
 .hb-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.26);
+  background: rgba(255, 255, 255, 0.24);
 }
 .hb-scroll::-webkit-scrollbar-track {
   background: transparent;
@@ -187,11 +242,10 @@ body {
   }
 }
 
-.hb-task {
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
-.hb-task:hover {
-  border-color: var(--mantine-color-dark-3) !important;
+/* Tactile numerals: counters and ids read as engraved mono. */
+.hb-num {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
 }
 
 .hb-prose {
@@ -210,7 +264,7 @@ body {
   padding: 0 4px;
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.07);
-  color: var(--mantine-color-indigo-2);
+  color: #ffb3ad;
 }
 
 .hb-progress {
@@ -229,8 +283,18 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .hb-progress,
   .hb-aurora,
+  .hb-aurora::after,
   .hb-pulse,
+  .hb-task,
   .hb-card[data-status="running"]::after {
     animation: none;
+    transition: none;
+  }
+  /* No press/lift movement either, just the static surfaces. */
+  .hb-task:hover,
+  .hb-task:active,
+  .mantine-Button-root:active,
+  .mantine-ActionIcon-root:active {
+    transform: none;
   }
 }

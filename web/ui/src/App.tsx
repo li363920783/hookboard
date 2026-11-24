@@ -263,7 +263,7 @@ export default function App() {
       >
         <Box
           className={slow ? "hb-progress" : undefined}
-          style={{ width: "25%", height: "100%", background: "var(--mantine-color-indigo-5)" }}
+          style={{ width: "25%", height: "100%", background: "var(--mantine-color-signal-6)" }}
         />
       </Box>
 
@@ -285,24 +285,27 @@ export default function App() {
               style={{
                 width: 26,
                 height: 26,
-                borderRadius: 9,
+                borderRadius: 8,
                 display: "grid",
                 placeItems: "center",
-                background: "var(--mantine-color-indigo-6)",
+                background: "rgba(255,255,255,.07)",
+                border: "1px solid rgba(255,255,255,.12)",
+                boxShadow: "inset 0 1px 0 rgba(255,255,255,.16)",
                 color: "#fff",
-                boxShadow: "0 0 18px -4px rgba(99,102,241,.85)",
               }}
             >
-              <IconLayoutKanban size={15} stroke={2} />
+              <IconLayoutKanban size={15} stroke={1.8} />
             </Box>
-            <Text size="sm" fw={700} lh={1}>Hookboard</Text>
+            <Text size="sm" fw={600} lh={1} style={{ letterSpacing: ".02em" }}>
+              hookboard
+            </Text>
             <Tooltip label={online ? "轮询 /api/board" : "无法连接后端"} withArrow>
               <Box
                 style={{
                   width: 7,
                   height: 7,
                   borderRadius: 999,
-                  background: online ? "var(--mantine-color-teal-5)" : "var(--mantine-color-red-6)",
+                  background: online ? "rgba(255,255,255,.82)" : "var(--mantine-color-signal-6)",
                 }}
               />
             </Tooltip>
@@ -327,7 +330,7 @@ export default function App() {
                     background: `var(--mantine-color-${column.tone}-5)`,
                   }}
                 />
-                <Text size="xs" fw={700} ff="monospace" lh={1}>
+                <Text size="xs" fw={700} ff="monospace" lh={1} className="hb-num">
                   {filtered[index]?.tasks.length ?? 0}
                 </Text>
                 <Text size="xs" c="dimmed" lh={1}>{column.title}</Text>

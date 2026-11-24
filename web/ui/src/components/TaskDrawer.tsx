@@ -73,15 +73,15 @@ export function TaskDrawer({ open, detail, loading, onClose, onDecide, onMessage
       overlayProps={{ backgroundOpacity: 0.55, blur: 2 }}
       styles={{
         content: {
-          background: "rgba(15,16,24,.82)",
-          backdropFilter: "blur(26px) saturate(150%)",
-          WebkitBackdropFilter: "blur(26px) saturate(150%)",
+          background: "rgba(6,6,6,.86)",
+          backdropFilter: "blur(30px) saturate(140%)",
+          WebkitBackdropFilter: "blur(30px) saturate(140%)",
           borderLeft: "1px solid rgba(255,255,255,.08)",
         },
         // Opaque enough that the body does not read through the title while
-        // scrolling, but still the same frosted surface.
+        // scrolling, but still the same smoked surface.
         header: {
-          background: "rgba(15,16,24,.94)",
+          background: "rgba(6,6,6,.96)",
           backdropFilter: "blur(18px)",
           WebkitBackdropFilter: "blur(18px)",
           borderBottom: "1px solid rgba(255,255,255,.07)",
@@ -96,7 +96,7 @@ export function TaskDrawer({ open, detail, loading, onClose, onDecide, onMessage
                 {task.status}
               </Badge>
               <Badge size="sm" variant="light" color="gray" radius="xl">{task.stage}</Badge>
-              <Badge size="sm" variant="light" color="indigo" radius="xl">{task.source}</Badge>
+              <Badge size="sm" variant="light" color="gray" radius="xl">{task.source}</Badge>
               <Text size="xs" c="dimmed" ff="monospace" truncate>{task.external_id}</Text>
             </Group>
             <Title order={5} mt={6} fz={15} lh={1.4} lineClamp={2} style={{ maxWidth: 430 }}>

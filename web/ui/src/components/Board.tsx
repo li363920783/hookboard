@@ -50,8 +50,8 @@ export function Board({ columns, loading, onOpen, onDecide }: BoardProps) {
                   flexShrink: 0,
                 }}
               />
-              <Text size="sm" fw={600} lh={1.2}>{column.title}</Text>
-              <Badge size="xs" variant="light" color={column.tone} radius="xl" ml="auto">
+              <Text size="sm" fw={600} lh={1.2} c="rgba(255,255,255,.86)">{column.title}</Text>
+              <Badge size="xs" variant="outline" color="gray" radius="xl" ml="auto" className="hb-num">
                 {tasks.length}
               </Badge>
             </Group>
@@ -134,7 +134,7 @@ function TaskCard({
         <Badge size="sm" variant="light" color={tone} radius="xl">{task.stage}</Badge>
         <Text size="xs" c="dimmed">{elapsed(task.created_at)}</Text>
         {task.session && ACTIVE.includes(task.status) ? (
-          <Badge size="sm" variant="light" color="indigo" radius="xl" ml="auto">已派单</Badge>
+          <Badge size="sm" variant="light" color="signal" radius="xl" ml="auto">已派单</Badge>
         ) : null}
       </Group>
 
