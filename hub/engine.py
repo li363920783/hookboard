@@ -33,16 +33,21 @@ _PROMPT_RULES = (
     "执行约束：上下文已给全，优先按上下文直接动手；"
     "如果信息不足、过时，或与代码/数据对不上，可以自己调研核实（先只读查证），不要靠猜下结论；"
     "缺关键信息（凭证/权限）就在会话里提问，不要反复试错。"
+    "过程中必须阶段播报：每完成一个阶段（定位完根因 / 改完一处代码 / 编译通过 / 提交完成）"
+    "就用一两句中文在会话里报告当前进展；连续 10 个工具调用或约 5 分钟没有文本输出时，"
+    "先停下来发一条进度。禁止全程静默直到收尾。"
     "收尾必须给一段给人看的交付说明，开头先写「原因：…」「修复：…」两行"
     "（缺陷写根因和改法，需求写背景和实现要点，各一两句话、不贴代码，"
     "这两行会被回写到单据评论），然后按固定四行写："
     "①改了什么（文件 + 提交/分支）；②怎么验证的（命令与结果）；"
     "③没做/风险；④还需要人做什么（没有就写「无」）。"
+    "查证后确认本单不需要改代码（纯排查、纯回答、纯数据核对）时，不要为了交差硬改，"
+    "在交付说明的最后单独一行写 HUB_NO_CODE；只要动了代码就必须提交，不提交一样算没做完。"
     "不要用「正在等待…」收尾；卡在外部流程就写清楚卡在哪、谁去推进。"
 )
 
 # Human words for the stages that continue a session (cards are read by people).
-_SESSION_STAGE_LABELS = {"release": "发版", "work": "施工", "finish": "收尾"}
+_SESSION_STAGE_LABELS = {"release": "发版", "work": "施工", "close": "关单", "finish": "收尾"}
 
 _TAG = re.compile(r"<[^>]+>")
 _SPACE = re.compile(r"\s+")
@@ -347,9 +352,12 @@ class Engine:
 
     def _work(self, task: dict) -> dict:
         # Async agents are started once, then only polled on later ticks.
-        if task.get("polling") and task.get("session"):
+        agent = self.agent_for(task)
+        if task.get("polling") and task.get("session") and getattr(agent, "can_poll", True):
             return self._poll_work(task)
-        return self._run_agent(task)
+        # A sync agent (orca) cannot be polled; re-running the dispatch with the
+        # recorded session re-attaches to it instead of starting a second thread.
+        return self._run_agent(task, agent=agent)
 
     def _poll_work(self, task: dict) -> dict:
         agent = self.agent_for(task)
@@ -610,6 +618,20 @@ class Engine:
                 )
                 if reopened is None:
                     return False
+            # 2026-11-25：并入原会话这条路原来是**完全静默**的——变动被塞进上一张
+            # 已经 done 的会话，既不建新卡也不推任何飞书通知，所以「重新打开的单子
+            # 我也收不到推送」（bug 1148599968001000484 就是这么沉掉的）。
+            # 这里补一条进度通知，至少让人知道「它又被重开了、在哪个会话里继续」。
+            try:
+                self._notify(
+                    previous,
+                    f"merged#{task['id']}",
+                    "progress",
+                    f"接到新变动：{previous.get('title') or previous.get('external_id')}",
+                    (text or "")[:1500],
+                )
+            except Exception:
+                traceback.print_exc()
             self.store.add_event(task["id"], "merged", f"并入任务 #{previous['id']}")
             self.store.update_task(
                 task["id"],
@@ -618,6 +640,11 @@ class Engine:
                 note=f"已并入任务 #{previous['id']}，变动已发往原会话",
             )
             return True
+        except (NotImplementedError, ValueError) as exc:
+            # 该 agent 没有 `send`（命令行型适配器）：这张单不能并进原会话，
+            # 按新事件正常跑即可。不是故障，别打 traceback 吓人。
+            self.store.add_event(task["id"], "merge_skipped", f"未并入原会话：{exc}")
+            return False
         except Exception:
             traceback.print_exc()
             return False
@@ -699,7 +726,7 @@ class Engine:
             # passed, so ask again instead of waving the new work through.
             reopened = self.store.reopen_approval(
                 approval["id"],
-                question=f"阶段「{stage}」需要确认：{task['title']}",
+                question=self._gate_question(task, stage),
                 detail=self._approval_detail(task, stage),
             )
             if reopened is None:
@@ -715,9 +742,9 @@ class Engine:
             approval, created = self.store.create_approval(
                 task_id=task["id"],
                 stage=stage,
-                question=f"阶段「{stage}」需要确认：{task['title']}",
+                question=self._gate_question(task, stage),
                 detail=self._approval_detail(task, stage),
-                options=["通过", "打回"],
+                options=self._gate_options(stage),
                 recommend=0,
             )
             if created:
@@ -730,6 +757,21 @@ class Engine:
             status="waiting",
             note=f"等待审批：{stage}",
         )
+
+    @staticmethod
+    def _gate_options(stage: str) -> list[str]:
+        """Buttons for a gate: close asks 关单 / 再跑一轮, every other gate 通过 / 打回.
+
+        index 0 still means "approved" (whole pipeline advances); at close that
+        is 关单, and index 1 (打回) sends the task back to work for another round
+        instead of ending it (see ``_rework_stage``).
+        """
+        return ["关单", "再跑一轮"] if stage == "close" else ["通过", "打回"]
+
+    def _gate_question(self, task: dict, stage: str) -> str:
+        if stage == "close":
+            return f"确认关单：{task['title']}"
+        return f"阶段「{stage}」需要确认：{task['title']}"
 
     def _dispatch_ask(self, task: dict, approval: dict) -> None:
         """Send the approval link through every configured channel.
@@ -815,13 +857,31 @@ class Engine:
             if task.get("session"):
                 parts.append(f"**原会话**：`{task['session']}`（「去处理」→ 发指令）")
             parts.append(
-                "**通过**：立即回写单据状态，然后按项目配置发版。"
+                "**通过**：本轮改动合格，进入发版；发版后还有一道「关单」审批，"
+                "那时再决定结单还是再跑一轮。"
                 "**打回**：你的意见会发回原会话，agent 重新处理。"
+            )
+        elif stage == "close":
+            parts.append(
+                "**发版已完成**，这一步只决定要不要结单。\n\n"
+                "**关单**：回写 TAPD 状态为「已解决」并在单据留评论，任务结束。\n"
+                "**再跑一轮**：不关单，带着你的意见回施工重做，做完再复核、再发版。"
+            )
+            parts.append(
+                "**agent 交付**：\n" + (self._delivery_summary(task) or "（没有输出记录）")
             )
         else:
             if task.get("context"):
                 parts.append(long_text(task["context"], 1500))
             parts.append(self._task_digest(task))
+            workspace, branch = self.dispatch_target(task)
+            if workspace:
+                # 路由靠模型猜（route.py），猜错就会把内网单派到外网工作区；
+                # 开工前的这道闸必须把目标摆出来让人确认。
+                parts.append(
+                    f"**建议工作区**：{workspace}" + (f" @ {branch}" if branch else "")
+                    + "（可在审批时改选）"
+                )
         return "\n\n".join(part for part in parts if part)
 
     def _delivery_summary(self, task: dict, limit: int = 3000) -> str:
@@ -884,10 +944,20 @@ class Engine:
         # retried task that ends again still reports a second time.
         self._notify(task, f"{kind}#{task.get('attempts') or 0}", kind, title, body)
 
-    def _notify(self, task: dict, key: str, kind: str, title: str, body: str) -> None:
-        """Push one card, once per (task, key)."""
+    def _notify(
+        self, task: dict, key: str, kind: str, title: str, body: str, *, skip=(), only=()
+    ) -> None:
+        """Push one card, once per (task, key).
+
+        ``skip`` names channels not to push to — a decision made in one channel
+        is news for the others, not for the one that made it.  ``only`` goes
+        further and pushes nowhere else (a decision relayed to the *other*
+        channel must not come back to an assistant that has no way to close it).
+        """
         link = self.config.public_base.rstrip("/") + "/"
         for name, notifier in self.dispatch_targets(task).items():
+            if name in skip or (only and name not in only):
+                continue
             if not self.store.claim_notification(task["id"], key, name):
                 continue
             notifier.context = {
@@ -940,12 +1010,16 @@ class Engine:
         """
         if gate not in self.stages:
             return gate
+        # 「再跑一轮」不是打回上一道复核，而是回施工重做：关单拒了就该回到
+        # work，而不是重跑发版（walk-back 会停在 release，那是错的）。
+        if gate == "close" and "work" in self.stages:
+            return "work"
         for stage in reversed(self.stages[: self.stages.index(gate)]):
             if stage not in self.approve_at:
                 return stage
         return gate
 
-    def decide(self, token: str, *, index=None, text=None, by: str = ""):
+    def decide(self, token: str, *, index=None, text=None, by: str = "", workspace=None):
         """Answer an approval through the store, advancing the task once.
 
         A rejection is a request for changes, not a dead end: when the task has
@@ -956,27 +1030,94 @@ class Engine:
         yet (the plan gate) it rides in the task context the next prompt is
         built from; once the agent exists (the review gate) it goes straight
         into the thread, like rejection feedback does.
+
+        ``workspace`` is a key from the project's ``workspace_choices``: the
+        plan gate is where a person fixes the router's guess before any work
+        starts, so the chosen path/branch replaces the task's in the same write.
         """
         comment = str(text or "").strip()
-        gate = self.store.get_approval_by_token(token) if comment else None
+        gate = self.store.get_approval_by_token(token)
         approved = gate is not None and (index in (None, "") or int(index) == 0)
         waiting = self.store.get_task(gate["task_id"]) if approved else None
         into_session = bool(waiting and waiting.get("session"))
+
+        picked = None
+        if approved and workspace and waiting:
+            choices = self.project_spec(waiting).get("workspace_choices") or {}
+            picked = choices.get(str(workspace))
+            if picked is None:
+                raise ValueError(f"unknown workspace choice: {workspace}")
+
+        note = ""
+        if approved and comment:
+            note = f"审批意见（{gate['stage']} 阶段通过时补充，必须遵守）：\n{comment}"
+        if picked and picked.get("hint"):
+            note = f"本单只改 {picked['hint']}。\n{note}".strip()
         approval, task, changed = self.store.decide(
             token,
             index=index,
             text=text,
             by=by,
             next_stage=self.next_stage,
-            carry_context=(
-                f"审批意见（{gate['stage']} 阶段通过时补充，必须遵守）：\n{comment}"
-                if approved and not into_session
-                else ""
-            ),
+            # 审批意见一律写进任务 context（2026-11-26）：复核阶段的意见原来只发进
+            # 施工会话，而发版是另起的 agent，看不到——意见等于白写。
+            carry_context=note,
+            workspace=picked.get("workspace") if picked else None,
+            branch=(picked.get("branch") or "") if picked else None,
         )
+        if changed and task is not None and picked is not None:
+            self.store.add_event(
+                task["id"],
+                "workspace",
+                f"{picked.get('label') or workspace} -> {picked.get('workspace')}"
+                + (f" @ {picked.get('branch')}" if picked.get("branch") else ""),
+            )
+        # 只有人工在飞书/Orca 网页里点的才回流：程序调用（自检、脚本）没有渠道
+        # 可关，多推一条只是噪音。
+        human = str(by or "").startswith(("feishu:", "orca", "web"))
+        if changed and human and task is not None and approval is not None:
+            # 审批可以在飞书或 Orca 里任一渠道处理（2026-12-01 owner 要求：并行、
+            # 不是串行）。这里把结论推给**另一个**渠道，让它的待办自己收掉，
+            # 不会留下一个已经无效的问题等人回答。
+            options = approval.get("options") or ["通过", "打回"]
+            idx = approval.get("answer_index")
+            verdict = options[idx] if isinstance(idx, int) and 0 <= idx < len(options) else "已处理"
+            # 飞书点的推 Orca；Orca 网页点的推飞书（两边都得有人去收）。
+            other = "orca" if by.startswith("feishu:") else "feishu"
+            lines = [
+                f"**阶段**：{approval.get('stage')}",
+                f"**结论**：{verdict}",
+                f"**处理人**：{by or '未记录'}",
+            ]
+            if picked:
+                lines.append(
+                    f"**派单工作区**：{picked.get('label') or workspace} -> "
+                    f"{picked.get('workspace')}"
+                    + (f" @ {picked.get('branch')}" if picked.get("branch") else "")
+                )
+            if comment:
+                lines.append(f"**备注**：{comment[:500]}")
+            lines.append(
+                f"**审批链接**：{self.config.public_base.rstrip('/')}/a/{approval.get('token')}"
+            )
+            # 只推给另一个渠道：飞书点的推 Orca；Orca 网页点的推飞书。
+            targets = self.dispatch_targets(task)
+            self._notify(
+                task,
+                f"decided#{approval['id']}",
+                "decided",
+                f"审批已处理：{task.get('title') or ''}",
+                "\n".join(lines),
+                only=tuple(n for n in targets if n == other),
+            )
         if changed and approval is not None and task is not None and into_session:
+            # 命令行型 agent 没有 `send`：备注交给下一阶段的工作会话，不是故障。
             try:
-                self.send_message(task, f"审批通过时补充的说明，请在后续阶段遵守：\n\n{comment}")
+                sent = self.send_message(task, f"审批通过时补充的说明，请在后续阶段遵守：\n\n{comment}")
+                if not sent.get("ok"):
+                    self.store.add_event(task["id"], "message_skipped", sent.get("detail") or "备注未送达")
+            except (NotImplementedError, ValueError) as exc:
+                self.store.add_event(task["id"], "message_skipped", f"该 agent 无 send，备注随下一阶段下发：{exc}")
             except Exception as exc:  # decided already: report, never 500
                 traceback.print_exc()
                 self.store.add_event(task["id"], "message_error", f"{type(exc).__name__}: {exc}")
@@ -998,20 +1139,48 @@ class Engine:
             "复核打回，请按意见修改后重新交付，仍然不要重新调研：\n\n"
             + (approval.get("answer_text") or "")
         )
-        if not self.send_message(task, feedback).get("ok"):
-            return approval, task, changed  # session gone: keep it failed
-        delay = float(getattr(self.agent_for(task), "poll_interval", 15) or 15)
+        # 命令行型 agent（orca 派单）没有 `send`：不能把意见打进原会话，只能带着
+        # 意见重派一个 work agent。原来这里直接调 send_message，NotImplementedError
+        # 冒到 HTTP 层变成 500，任务留在 failed、返工没发生（2026-11-30 单
+        # 265/247/225/156 四张就是这么死的）。
+        sent = False
+        try:
+            sent = bool(self.send_message(task, feedback).get("ok"))
+        except NotImplementedError:
+            self.store.add_event(task["id"], "message_skipped", "该 agent 无 send，打回意见随重派下发")
+        except ValueError as exc:
+            self.store.add_event(task["id"], "message_skipped", f"会话不可用，打回意见随重派下发：{exc}")
+        except Exception as exc:  # decided already: report, never 500
+            traceback.print_exc()
+            self.store.add_event(task["id"], "message_error", f"{type(exc).__name__}: {exc}")
         now = time.time()
-        updated = self.store.update_task(
-            task["id"],
-            where_status="failed",
-            status="pending",
-            stage=target,
-            polling=1,
-            poll_started_at=now,
-            next_run_at=now + delay,
-            note="复核打回，意见已发回原会话返工",
-        )
+        if sent:
+            delay = float(getattr(self.agent_for(task), "poll_interval", 15) or 15)
+            updated = self.store.update_task(
+                task["id"],
+                where_status="failed",
+                status="pending",
+                stage=target,
+                polling=1,
+                poll_started_at=now,
+                next_run_at=now + delay,
+                note="复核打回，意见已发回原会话返工",
+            )
+        else:
+            # 没有 send 通道：把会话清掉，派单器就会按意见新开一个 work agent。
+            room = max(0, 7900 - len(feedback) - 2)
+            head = str(task.get("context") or "").rstrip()[:room].rstrip()
+            updated = self.store.update_task(
+                task["id"],
+                where_status="failed",
+                status="pending",
+                stage=target,
+                polling=0,
+                session="",
+                context="\n\n".join(part for part in (head, feedback) if part)[:7900],
+                next_run_at=now,
+                note="复核打回：该 agent 无 send，带意见重派施工",
+            )
         if updated is None:
             # The task was retried/cancelled between the decision and now; the
             # agent is already working, so surface the orphaned run instead of
@@ -1019,7 +1188,7 @@ class Engine:
             self.store.add_event(
                 task["id"],
                 "rework_error",
-                "打回意见已发进会话，但任务状态已变化，未重新入队",
+                "打回意见已就绪，但任务状态已变化，未重新入队",
             )
             return approval, task, changed
         return approval, updated, changed

@@ -305,7 +305,7 @@ class DigestTestCase(unittest.TestCase):
         self.assertIn("二次转发后待办仍显示第一次备注", detail)
         self.assertIn("agent 交付", detail)
         # What either button does.
-        self.assertIn("回写单据状态", detail)
+        self.assertIn("进入发版", detail)
         self.assertIn("发回原会话", detail)
         # The review card does not re-dump the raw field digest.
         self.assertNotIn("缺陷标题", detail)
@@ -603,6 +603,61 @@ class DigestTestCase(unittest.TestCase):
         failed = self.store.get_task(task["id"])
         self.assertEqual(failed["status"], "failed")
         self.assertIn("boom", failed["note"] or "")
+
+
+class CloseGateTestCase(unittest.TestCase):
+    """「关单」是独立闸门：通过=回写 TAPD 结单，打回=再跑一轮（回施工）。"""
+
+    STAGES = ["intake", "plan", "dispatch", "work", "review", "release", "close", "finish"]
+
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.store = Store(Path(self.tmp.name) / "hub.db")
+        self.cfg = Config(
+            stages=list(self.STAGES),
+            approve_at=["plan", "review", "close"],
+            poll_interval=0.01,
+        )
+        self.cfg.projects = {"tapd": {"steps": {"finish": "echo finished"}}}
+        self.agent = RecordingAgent()
+        self.engine = Engine(self.store, self.cfg, agent=self.agent, notifiers={})
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _waiting_at_close(self):
+        task, _ = self.store.create_task(
+            source="tapd", kind="bug", external_id="1", title="【测试】关单", stage="close",
+            project="tapd",
+        )
+        self.store.update_task(
+            task["id"], where_status="pending", status="running", session="sess-1"
+        )
+        self.engine.process(self.store.get_task(task["id"]))
+        return self.store.get_task(task["id"])
+
+    def test_close_gate_asks_kandan_or_another_round(self):
+        task = self._waiting_at_close()
+        self.assertEqual(task["status"], "waiting")
+        approval = self.store.get_approval(task["id"], "close")
+        self.assertEqual(approval["options"], ["关单", "再跑一轮"])
+        self.assertIn("确认关单", approval["question"])
+
+    def test_approving_close_moves_on_to_finish(self):
+        task = self._waiting_at_close()
+        approval = self.store.get_approval(task["id"], "close")
+        self.engine.decide(approval["token"], index=0, text="验收通过")
+        moved = self.store.get_task(task["id"])
+        self.assertEqual(moved["stage"], "finish")
+        self.assertEqual(moved["status"], "pending")
+
+    def test_rejecting_close_sends_the_task_back_to_work(self):
+        task = self._waiting_at_close()
+        approval = self.store.get_approval(task["id"], "close")
+        self.engine.decide(approval["token"], index=1, text="还差一条")
+        moved = self.store.get_task(task["id"])
+        self.assertEqual(moved["stage"], "work")
+        self.assertEqual(moved["status"], "pending")
 
 
 if __name__ == "__main__":

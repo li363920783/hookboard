@@ -11,6 +11,7 @@ from __future__ import annotations
 import hmac
 import html
 import json
+import re
 import time
 import traceback
 import urllib.parse
@@ -148,8 +149,13 @@ class Handler(BaseHTTPRequestHandler):
 
     # ----------------------------------------------------------- plumbing
 
+    # Hook sources authenticate with a query-string token; printing the raw
+    # request line put that secret into the journal (2026-12-01 audit).
+    _TOKEN_IN_PATH = re.compile(r"([?&](?:token|secret|access_token)=)[^&\s]+", re.I)
+
     def log_message(self, fmt, *args):  # keep one tidy line per request
-        print(f"[http] {self.address_string()} {fmt % args}", flush=True)
+        line = self._TOKEN_IN_PATH.sub(r"\1***", fmt % args)
+        print(f"[http] {self.address_string()} {line}", flush=True)
 
     def _send(self, code: int, body: bytes, content_type: str):
         self.send_response(code)
@@ -287,7 +293,11 @@ class Handler(BaseHTTPRequestHandler):
                     _page("审批链接无效", "<p>链接不存在或已失效。</p>"), 404
                 )
             task = hub.store.get_task(approval["task_id"])
-            return self._html(_approval_page(approval, task))
+            choices = {}
+            if task is not None:
+                spec = hub.engine.project_spec(task)
+                choices = spec.get("workspace_choices") or {}
+            return self._html(_approval_page(approval, task, choices))
 
         return self._json({"ok": False, "error": "not found"}, 404)
 
@@ -429,6 +439,7 @@ class Handler(BaseHTTPRequestHandler):
                 index=index,
                 text=str(text) if text is not None else None,
                 by=str(body.get("by") or ""),
+                workspace=str(body.get("workspace") or "").strip() or None,
             )
         except ValueError as exc:
             return self._json({"ok": False, "error": str(exc)}, 400)
@@ -540,7 +551,35 @@ def _raw_payload_block(task: dict | None) -> str:
     )
 
 
-def _approval_page(approval: dict, task: dict | None) -> str:
+def _workspace_select(task: dict | None, choices: dict) -> str:
+    """Dropdown of the project's workspace choices, preselected on the task's own
+    target: the router's guess is what a person corrects here before work starts."""
+    if not choices or task is None:
+        return ""
+    current = str(task.get("workspace") or "")
+    # Two choices can share one path (doctor/patient live in the same repo):
+    # preselect only the first match so the dropdown has exactly one default.
+    seen = False
+    marked = []
+    for key, entry in choices.items():
+        label = entry.get("label") or key
+        selected = ""
+        if not seen and current and entry.get("workspace") == current:
+            seen = True
+            label += "（当前建议）"
+            selected = " selected"
+        marked.append(
+            f'<option value="{html.escape(key, quote=True)}"{selected}>'
+            f"{html.escape(label)}</option>"
+        )
+    return (
+        "<label>工作区（通过时按这里派单）</label>"
+        '<select name="workspace">'
+        '<option value="">不改，用当前建议</option>' + "".join(marked) + "</select>"
+    )
+
+
+def _approval_page(approval: dict, task: dict | None, choices: dict | None = None) -> str:
     token = html.escape(approval["token"], quote=True)
     question = html.escape(approval["question"])
     detail = html.escape(approval["detail"] or "")
@@ -577,8 +616,11 @@ def _approval_page(approval: dict, task: dict | None) -> str:
         + _raw_payload_block(task)
         + f'<form method="post" action="/a/{token}" '
         f"onsubmit=\"this.querySelectorAll('button').forEach(function(b){{b.disabled=true}})\">"
+        # 网页也是处理渠道之一：记下来源，决定回流时才知道飞书/Orca 哪边要收掉待办。
+        f'<input type="hidden" name="by" value="web">'
         f'<div class="options">{"".join(buttons)}</div>'
-        f"<label>或者直接说</label>"
+        + _workspace_select(task, choices or {})
+        + f"<label>或者直接说</label>"
         f'<textarea name="text" rows="3" placeholder="补充意见（提交即视为通过）"></textarea>'
         f'<button class="send">提交这段话</button>'
         f"</form>",

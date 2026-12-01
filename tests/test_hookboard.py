@@ -289,6 +289,42 @@ class ApprovalCommentTest(HubTestCase):
 
 
 class RejectionTest(HubTestCase):
+    def test_a_reject_resends_work_when_the_agent_has_no_send(self):
+        # 命令行型 agent（orca）没有 `send`：复核打回曾经抛 NotImplementedError，
+        # 冒到 HTTP 层变 500，任务留在 failed、返工没发生（2026-11-30 四张单实测）。
+        # 现在必须不报错，并且带着打回意见重派 work。
+        task = self.new_task(external_id="ext-rework")
+        self.store.update_task(
+            task["id"],
+            where_status="pending",
+            status="waiting",
+            stage="review",
+            session="s1",
+            context="原上下文",
+        )
+        approval, _ = self.store.create_approval(
+            task_id=task["id"],
+            stage="review",
+            question="复核？",
+            detail="详情",
+            options=["通过", "打回"],
+            recommend=0,
+        )
+
+        _, updated, changed = self.engine.decide(
+            approval["token"], index=1, text="字段口径不对"
+        )
+
+        self.assertTrue(changed)
+        self.assertEqual(updated["status"], "pending")
+        self.assertEqual(updated["stage"], "work")
+        self.assertEqual(updated["polling"], 0)
+        self.assertEqual(updated["session"], "")
+        self.assertIn("字段口径不对", updated["context"])
+        self.assertIn("原上下文", updated["context"])
+        kinds = [event["kind"] for event in self.store.events_for(task["id"])]
+        self.assertIn("message_skipped", kinds)
+
     def test_reject_fails_the_task(self):
         task = self.new_task()
         approval = self.wait_for_approval(task["id"])

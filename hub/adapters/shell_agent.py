@@ -104,6 +104,9 @@ class CommandAgent:
         self.poll_command = str(poll.get("command") or "")
         self.poll_interval = float(poll.get("interval", 15))
         self.poll_max_seconds = float(poll.get("max_seconds", 0) or 0)
+        # 有 poll.command 才能轮询；同步型（orca）没有，重试时不能走轮询
+        # 否则 poll() 直接报 done，任务会在 agent 还在跑时被判定完成。
+        self.can_poll = bool(self.poll_command)
         # A finished turn is not always a finished job (see poll()): wait this
         # many seconds of silence before calling the session done.
         self.poll_settle = float(poll.get("settle", 45))

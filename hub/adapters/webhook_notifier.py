@@ -42,6 +42,8 @@ class WebhookNotifier:
             "links": [{"text": text, "url": url} for text, url in links],
             "task_id": self.context.get("task_id"),
             "stage": self.context.get("stage"),
+            # 审批在哪个渠道处理掉的：decided 事件要靠它把另一个渠道的待办关掉。
+            "notice_kind": self.context.get("notice_kind"),
         }
 
     def notify(self, title: str, body_md: str, links: list[tuple[str, str]]) -> dict:

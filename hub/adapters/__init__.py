@@ -35,4 +35,8 @@ def load_notifier(name: str, entry: dict | None, outbox_dir: str = "data/outbox"
         return EmailNotifier(entry, outbox_dir)
     if kind == "feishu":
         return FeishuNotifier(entry, outbox_dir)
+    if kind == "command":
+        from .command_notifier import CommandNotifier
+
+        return CommandNotifier(entry, outbox_dir)
     raise ValueError(f"unknown notifier type {kind!r} (configured as {name!r})")

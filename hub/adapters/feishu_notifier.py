@@ -34,7 +34,7 @@ TOKEN_URL = "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/intern
 SEND_URL = "https://open.feishu.cn/open-apis/im/v1/messages"
 BINDING_FILENAME = "feishu_binding.json"
 # Human labels for the gates that produce a card, so plan vs review read apart.
-STAGE_LABELS = {"plan": "开工前确认", "review": "完成后复核"}
+STAGE_LABELS = {"plan": "开工前确认", "review": "完成后复核", "close": "关单确认"}
 
 
 # --------------------------------------------------------------- binding file
@@ -158,8 +158,12 @@ class FeishuNotifier:
             f"**{task_title}**\n\n"
             f"{header}\n\n"
             f"**阶段**：{stage}（{stage_label}）\n"
-            f"**等你决定**：{question}\n"
-            f"**看板**：[打开看板]({board_url})\n\n"
+            + (
+                f"**等你决定**：{question}\n"
+                if self.inbound
+                else f"**待处理**：{question}\n**入口**：Orca 待办（本群只做通知）\n"
+            )
+            + f"**看板**：[打开看板]({board_url})\n\n"
             "> 字段超出卡片长度会被截断，完整原文见「去处理」页。"
         )
         if self.inbound:
@@ -214,16 +218,20 @@ class FeishuNotifier:
                     ],
                 }
             )
-        elements += [
-            open_url_button("去处理", approval_url),
-            open_url_button("打开看板", board_url),
-        ]
+        # 审批统一在 Orca 处理：只读通知不暴露网页审批入口，避免两边都能点。
+        if self.inbound:
+            elements.append(open_url_button("去处理", approval_url))
+        elements.append(open_url_button("打开看板", board_url))
         return {
             "schema": "2.0",
             "header": {
                 "title": {
                     "tag": "plain_text",
-                    "content": f"Hookboard 审批 · {stage_label}",
+                    "content": (
+                        f"Hookboard 审批 · {stage_label}"
+                        if self.inbound
+                        else f"Hookboard 待办通知 · {stage_label}"
+                    ),
                 },
                 "template": template,
             },

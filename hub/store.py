@@ -558,6 +558,8 @@ class Store:
         by: str = "",
         next_stage=None,
         carry_context: str = "",
+        workspace: str | None = None,
+        branch: str | None = None,
     ) -> tuple[dict | None, dict | None, bool]:
         """Answer an approval exactly once, then advance its task.
 
@@ -628,9 +630,11 @@ class Store:
                             context = "\n\n".join(part for part in (head, note) if part)[:7900]
                         conn.execute(
                             "UPDATE tasks SET status='pending', stage=?, next_run_at=NULL, "
-                            "note=NULL, context=coalesce(?, context), updated_at=? "
+                            "note=NULL, context=coalesce(?, context), "
+                            "workspace=coalesce(?, workspace), "
+                            "branch=coalesce(?, branch), updated_at=? "
                             "WHERE id=? AND status='waiting'",
-                            (following, context, now, task["id"]),
+                            (following, context, workspace, branch, now, task["id"]),
                         )
                     else:
                         conn.execute(

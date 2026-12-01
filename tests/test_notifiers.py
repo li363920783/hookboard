@@ -106,8 +106,9 @@ class OutboxPayloadTest(unittest.TestCase):
         self.assertIn("receive_id", payload)
         content = payload["content"]
         self.assertIsInstance(content, str)
-        # Acceptance greps the content for the approval and board links.
-        self.assertIn("/a/", content)
+        # Notice-only by default (审批统一在 Orca): no web approval link, no
+        # decision buttons — just the board link.
+        self.assertNotIn("/a/", content)
         self.assertIn("打开看板", content)
         # The board link is the page, never the JSON API.
         self.assertNotIn("/api/board", content)
@@ -115,13 +116,21 @@ class OutboxPayloadTest(unittest.TestCase):
         self.assertEqual(card["schema"], "2.0")
         elements = card["body"]["elements"]
         self.assertEqual(elements[0]["tag"], "markdown")
-        # Schema 2.0 has no `action` container: buttons are top-level elements.
         buttons = [e for e in elements if e["tag"] == "button"]
-        self.assertEqual(len(buttons), 2)
-        self.assertTrue(all(b["type"] == "default" for b in buttons))
-        urls = [b["behaviors"][0]["default_url"] for b in buttons]
-        self.assertIn("/a/token-abc", urls[0])
-        self.assertEqual(urls[1], "http://127.0.0.1:8899/")
+        self.assertEqual(len(buttons), 1)
+        self.assertEqual(buttons[0]["behaviors"][0]["default_url"], "http://127.0.0.1:8899/")
+
+    def test_feishu_inbound_card_still_offers_the_web_gate(self):
+        # Opt-in only: if a deployment turns inbound back on, the card regains
+        # the 去处理 link (the Orca item is still the default入口).
+        with mock.patch.dict(os.environ, {"HUB_OUTBOX": "1"}):
+            notifier = FeishuNotifier(
+                {"enabled": True, "inbound": True}, str(self.outbox)
+            )
+            notifier.context = self._feishu_context()
+            notifier.ask("阶段「plan」需要确认", "详情", URL, ["通过", "打回"])
+        payload = json.loads(self._files()[0].read_text(encoding="utf-8"))
+        self.assertIn("/a/", payload["content"])
 
     def test_feishu_card_renders_the_body(self):
         with mock.patch.dict(os.environ, {"HUB_OUTBOX": "1"}):
